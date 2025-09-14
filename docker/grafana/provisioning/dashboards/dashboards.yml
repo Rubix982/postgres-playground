@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: 'PostgreSQL 18 Dashboards'
+    orgId: 1
+    folder: 'PostgreSQL 18'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

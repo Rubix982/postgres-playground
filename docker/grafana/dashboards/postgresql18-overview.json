@@ -1,0 +1,142 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "PostgreSQL 18 Overview",
+    "tags": ["postgresql", "pg18", "async-io"],
+    "timezone": "browser",
+    "refresh": "30s",
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "PostgreSQL 18 Connection Status",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "pg_up",
+            "legendFormat": "{{ instance }}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "green",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": 2,
+        "title": "I/O Method Configuration",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "pg_settings_io_method",
+            "legendFormat": "I/O Method: {{ io_method }}"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 0
+        }
+      },
+      {
+        "id": 3,
+        "title": "Async I/O Read Performance",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "rate(pg_stat_io_reads[5m])",
+            "legendFormat": "Reads/sec - {{ backend_type }}"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 8
+        }
+      },
+      {
+        "id": 4,
+        "title": "Async I/O Write Performance",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "rate(pg_stat_io_writes[5m])",
+            "legendFormat": "Writes/sec - {{ backend_type }}"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 8
+        }
+      },
+      {
+        "id": 5,
+        "title": "Virtual vs Stored Generated Columns",
+        "type": "piechart",
+        "targets": [
+          {
+            "expr": "sum by (generation_type) (pg18_generated_columns)",
+            "legendFormat": "{{ generation_type }}"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 16
+        }
+      },
+      {
+        "id": 6,
+        "title": "WAL I/O Statistics",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "rate(pg_stat_wal_wal_bytes[5m])",
+            "legendFormat": "WAL Bytes/sec"
+          },
+          {
+            "expr": "rate(pg_stat_wal_wal_records[5m])",
+            "legendFormat": "WAL Records/sec"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 16
+        }
+      }
+    ]
+  },
+  "folderId": null,
+  "overwrite": true
+}

@@ -1,0 +1,122 @@
+# PostgreSQL 18 Async I/O Explorer Configuration
+
+# Database connection settings
+database:
+  host: "localhost"
+  port: 5432
+  user: "playground"
+  password: "playground123"
+  database: "postgres_playground"
+  sslmode: "disable"
+  max_connections: 25
+  max_idle_connections: 5
+  connection_timeout: "30s"
+
+# Server configuration
+server:
+  host: "0.0.0.0"
+  port: 8084
+  read_timeout: "30s"
+  write_timeout: "30s"
+  idle_timeout: "60s"
+
+# I/O configuration settings
+io_config:
+  # PostgreSQL 18 I/O method (mmap, worker_threads, io_uring)
+  method: "io_uring"
+  
+  # I/O combining settings
+  combine_limit: 32            # Batch I/O operations
+  max_combine_limit: 128       # Maximum batch size
+  
+  # Concurrency settings
+  concurrency: 16              # Concurrent I/O operations
+  maintenance_concurrency: 16   # Maintenance I/O operations
+
+# Benchmark configuration
+benchmark_config:
+  # Default test parameters
+  default_table_size: 100000
+  default_iterations: 5
+  default_data_size_mb: 100
+  
+  # Test types to compare
+  comparison_methods: ["sync", "async"]
+  
+  # Output settings
+  output_format: "json"
+  include_explain_plan: true
+  
+  # Performance thresholds
+  thresholds:
+    good_throughput_rows_per_sec: 10000
+    excellent_throughput_rows_per_sec: 50000
+    good_io_throughput_mb_per_sec: 100
+    excellent_io_throughput_mb_per_sec: 500
+
+# Monitoring settings
+monitoring:
+  enable_metrics: true
+  metrics_port: 9090
+  update_interval: "30s"
+  
+  # Statistics collection
+  collect_pg_stat_io: true
+  collect_pg_stat_wal: true
+  collect_buffer_stats: true
+  
+  # Performance tracking
+  track_slow_queries: true
+  slow_query_threshold: "1s"
+
+# Logging configuration
+logging:
+  level: "info"  # debug, info, warn, error
+  format: "json" # json, text
+  output: "stdout" # stdout, stderr, file
+  
+  # SQL query logging
+  log_queries: false
+  log_slow_queries: true
+  log_query_parameters: false
+
+# Test data generation
+test_data:
+  # Sample data generation settings
+  generate_realistic_data: true
+  use_random_seed: true
+  
+  # Data types to generate
+  include_text_data: true
+  include_numeric_data: true
+  include_json_data: true
+  include_timestamp_data: true
+  
+  # Size variations
+  small_dataset_rows: 10000
+  medium_dataset_rows: 100000
+  large_dataset_rows: 1000000
+
+# Feature flags
+features:
+  enable_async_io_tests: true
+  enable_skip_scan_tests: true
+  enable_parallel_gin_tests: true
+  enable_vacuum_improvements: true
+  
+  # Experimental features
+  enable_experimental_benchmarks: false
+  enable_advanced_metrics: true
+
+# Security settings
+security:
+  enable_cors: true
+  cors_origins: ["http://localhost:3000", "http://localhost:8080"]
+  
+  # Rate limiting
+  enable_rate_limiting: true
+  requests_per_minute: 100
+  
+  # API authentication (if needed)
+  require_api_key: false
+  api_key_header: "X-API-Key"

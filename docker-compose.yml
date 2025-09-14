@@ -1,0 +1,321 @@
+version: '3.8'
+
+services:
+  # PostgreSQL 18 - Main database with all new features enabled
+  postgres18:
+    image: postgres:18-alpine
+    container_name: postgres-playground-pg18
+    environment:
+      - POSTGRES_DB=postgres_playground
+      - POSTGRES_USER=playground
+      - POSTGRES_PASSWORD=playground123
+      - POSTGRES_INITDB_ARGS=--data-checksums  # Enable data checksums (PG18 default)
+      # PostgreSQL 18 Performance Settings
+      - POSTGRES_HOST_AUTH_METHOD=scram-sha-256  # Modern auth (MD5 deprecated)
+    command: |
+      postgres
+      -c shared_preload_libraries='pg_stat_statements,auto_explain,pg_stat_monitor'
+      -c pg_stat_statements.track=all
+      -c auto_explain.log_min_duration=1000ms
+      -c auto_explain.log_analyze=on
+      -c auto_explain.log_buffers=on
+      -c auto_explain.log_wal=on
+      # PostgreSQL 18 New Settings
+      -c io_method=io_uring
+      -c io_combine_limit=32
+      -c io_max_combine_limit=128  
+      -c effective_io_concurrency=16
+      -c maintenance_io_concurrency=16
+      -c vacuum_max_eager_freeze_failure_rate=0.2
+      -c autovacuum_worker_slots=4
+      -c track_wal_io_timing=on
+      -c track_cost_delay_timing=on
+      # Performance optimizations
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c work_mem=16MB
+      -c maintenance_work_mem=128MB
+      -c random_page_cost=1.1
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
+      -c max_wal_size=2GB
+      -c min_wal_size=512MB
+      # Logging for development
+      -c log_destination=stderr
+      -c log_statement=all
+      -c log_min_duration_statement=1000
+      -c log_checkpoints=on
+      -c log_connections=on
+      -c log_disconnections=on
+      -c log_lock_waits=on
+    ports:
+      - "5432:5432"
+    networks:
+      - pg-network
+    volumes:
+      - postgres18_data:/var/lib/postgresql/data
+      - ./docker/postgres18/init:/docker-entrypoint-initdb.d
+      - ./docker/postgres18/config:/etc/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U playground -d postgres_playground"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # pgAdmin 4 - Web-based PostgreSQL administration
+  pgadmin:
+    image: dpage/pgadmin4:8.2
+    container_name: postgres-playground-pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@postgres-playground.local
+      - PGADMIN_DEFAULT_PASSWORD=playground123
+      - PGADMIN_CONFIG_SERVER_MODE=False
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
+    ports:
+      - "8080:80"
+    networks:
+      - pg-network
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres18:
+        condition: service_healthy
+
+  # pgBouncer - Connection pooling
+  pgbouncer:
+    image: pgbouncer/pgbouncer:1.21.0
+    container_name: postgres-playground-pgbouncer
+    environment:
+      - DATABASES_HOST=postgres18
+      - DATABASES_PORT=5432
+      - DATABASES_USER=playground
+      - DATABASES_PASSWORD=playground123
+      - DATABASES_DBNAME=postgres_playground
+      - POOL_MODE=transaction
+      - MAX_CLIENT_CONN=200
+      - DEFAULT_POOL_SIZE=25
+      - MIN_POOL_SIZE=5
+      - RESERVE_POOL_SIZE=5
+      - RESERVE_POOL_TIMEOUT=5
+      - MAX_DB_CONNECTIONS=50
+      - MAX_USER_CONNECTIONS=50
+      - SERVER_RESET_QUERY=DISCARD ALL
+      - APPLICATION_NAME_ADD_HOST=1
+      - LOG_CONNECTIONS=1
+      - LOG_DISCONNECTIONS=1
+      - LOG_POOLER_ERRORS=1
+    ports:
+      - "6432:5432"
+    networks:
+      - pg-network
+    depends_on:
+      postgres18:
+        condition: service_healthy
+    profiles:
+      - pooling
+
+  # Redis for caching and session storage
+  redis:
+    image: redis:7-alpine
+    container_name: postgres-playground-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - pg-network
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Prometheus for metrics collection
+  prometheus:
+    image: prom/prometheus:v2.47.2
+    container_name: postgres-playground-prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - pg-network
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/alerts:/etc/prometheus/alerts:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    profiles:
+      - monitoring
+
+  # Grafana for visualization with PostgreSQL dashboards
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: postgres-playground-grafana
+    ports:
+      - "3000:3000"
+    networks:
+      - pg-network
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=playground123
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel,grafana-worldmap-panel,grafana-clock-panel
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    profiles:
+      - monitoring
+
+  # PostgreSQL Exporter for detailed database metrics
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: postgres-playground-postgres-exporter
+    ports:
+      - "9187:9187"
+    networks:
+      - pg-network
+    environment:
+      - DATA_SOURCE_NAME=postgresql://playground:playground123@postgres18:5432/postgres_playground?sslmode=disable
+      - PG_EXPORTER_EXTEND_QUERY_PATH=/etc/postgres_exporter/queries.yaml
+      - PG_EXPORTER_INCLUDE_DATABASES=postgres_playground
+    volumes:
+      - ./docker/postgres-exporter/queries.yaml:/etc/postgres_exporter/queries.yaml:ro
+    depends_on:
+      postgres18:
+        condition: service_healthy
+    profiles:
+      - monitoring
+
+  # Redis Exporter for Redis metrics
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.55.0
+    container_name: postgres-playground-redis-exporter
+    ports:
+      - "9121:9121"
+    networks:
+      - pg-network
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    profiles:
+      - monitoring
+
+  # Node Exporter for system metrics
+  node-exporter:
+    image: prom/node-exporter:v1.6.1
+    container_name: postgres-playground-node-exporter
+    ports:
+      - "9100:9100"
+    networks:
+      - pg-network
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    profiles:
+      - monitoring
+
+  # AlertManager for alerting
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: postgres-playground-alertmanager
+    ports:
+      - "9093:9093"
+    networks:
+      - pg-network
+    volumes:
+      - ./docker/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=http://localhost:9093'
+    profiles:
+      - monitoring
+
+  # Jaeger for distributed tracing
+  jaeger:
+    image: jaegertracing/all-in-one:1.51
+    container_name: postgres-playground-jaeger
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "14268:14268"  # Jaeger collector HTTP
+      - "14250:14250"  # Jaeger collector gRPC
+      - "6831:6831/udp"   # Jaeger agent UDP
+      - "6832:6832/udp"   # Jaeger agent UDP
+    networks:
+      - pg-network
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - SPAN_STORAGE_TYPE=memory
+      - MEMORY_MAX_TRACES=50000
+      - QUERY_BASE_PATH=/
+    command:
+      [
+        "--memory.max-traces=50000",
+        "--query.base-path=/",
+        "--collector.otlp.enabled=true"
+      ]
+    profiles:
+      - tracing
+
+  # PostgreSQL 18 Performance Monitor
+  pg18-monitor:
+    build:
+      context: ./docker/pg18-monitor
+      dockerfile: Dockerfile
+    container_name: postgres-playground-pg18-monitor
+    ports:
+      - "8090:8090"  # Prometheus metrics endpoint
+      - "8091:8091"  # Web dashboard
+    environment:
+      - POSTGRES_URL=postgresql://playground:playground123@postgres18:5432/postgres_playground
+      - MONITORING_INTERVAL=30s
+      - PROMETHEUS_PORT=8090
+      - WEB_PORT=8091
+      - ENABLE_PG18_FEATURES=true
+    networks:
+      - pg-network
+    depends_on:
+      postgres18:
+        condition: service_healthy
+    profiles:
+      - performance
+    volumes:
+      - ./performance-logs:/app/logs
+
+volumes:
+  postgres18_data:
+    driver: local
+  pgadmin_data:
+    driver: local
+  redis_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+  alertmanager_data:
+    driver: local
+
+networks:
+  pg-network:
+    driver: bridge
